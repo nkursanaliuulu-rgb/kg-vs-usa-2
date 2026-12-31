@@ -243,6 +243,11 @@ document.addEventListener('keydown',e=>{
  if(k===' '||k==='enter'||k==='arrowright'){e.preventDefault();next();}
  else if(k==='arrowleft'){e.preventDefault();prev();}
 });
+/* касание экрана: правая часть = вперёд, левая = назад (телефон, планшет) */
+document.addEventListener('click',e=>{
+ if(edOn||e.target.closest('button,input,textarea,select,label,a,#ed'))return;
+ if(e.clientX<innerWidth*0.3)prev();else next();
+});
 addEventListener('resize',()=>{if(cf.on){const cv=$('confetti');cv.width=innerWidth;cv.height=innerHeight;}});
 
 /* ===== редактор ===== */
