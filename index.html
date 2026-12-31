@@ -105,7 +105,381 @@ button{font-family:inherit;cursor:pointer;color:#fff;border:0;font-weight:800}
 .acts button.del{background:#4a1820;border-color:#8a2a35}
 #ed .add{align-self:center;font-size:17px;padding:12px 30px;border-radius:12px;background:linear-gradient(#ffe27a,var(--gold2));color:#2a1700}
 #toast{position:fixed;left:50%;bottom:4vh;transform:translateX(-50%);z-index:70;background:#1c8a46;color:#fff;padding:10px 22px;border-radius:10px;font-weight:800;display:none}
-</style></head><body>
+</style>
+<!-- pult:cfg: настройка пульта под этот конкурс -->
+<script>
+window.PULT_CFG={
+ id:'kg-vs-us',
+ hideOnScreen:['#edBtn','#ed','#toast','.num','#title .start'],
+ aspect:[4/3,32/9],
+ state:{
+  get:function(){return step;},
+  set:function(s){s=Math.max(0,Math.min(+s||0,LAST));step=s;try{cf.on=false;}catch(e){}render();},
+  label:function(s){var n=PAIRS.length;
+   if(!s)return {main:'Заставка',sub:'название конкурса',next:'вопрос 1',p:0};
+   var k=Math.ceil(s/2),q=s%2===1;
+   return {main:'Пара '+k+' из '+n,sub:q?'вопрос':'ответ',next:s>=n*2?'конец конкурса':(q?'ответ пары '+k:'вопрос '+(k+1)),p:s/(n*2)};}
+ }
+};
+</script>
+<!-- pult:start -->
+<!-- Пульт диджея + вывод на LED-экран (общий блок: ~/Мозг/Контент/Конкурсы/_общее/pult.html).
+     Ставить ДО основного <script> игры (удобнее всего прямо перед </head>), иначе «Скачать файл» его не сохранит
+     и сид случайных чисел не успеет встать. Под конкурс правится только объект CFG в начале скрипта.
+     Режимы: файл открыт как есть = пульт; ?pult=view&role=preview|led = экран игры (это делает сам пульт);
+     ?pult=off = старый режим без пульта. -->
+<style id="pult-css">
+#pult{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template-columns:minmax(0,1fr) clamp(230px,20vw,480px);background:#0b0c0f;color:#e9eaee;
+ font:15px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;user-select:none;-webkit-user-select:none}
+#pult *{box-sizing:border-box}
+#pult-stage{position:relative;overflow:hidden;background:#060607}
+#pult-scr{position:absolute;left:50%;top:50%;background:#000;transform-origin:50% 50%;box-shadow:0 0 0 2px #2b2d35,0 12px 50px rgba(0,0,0,.7)}
+#pult-view{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;background:#000;display:block}
+#pult-panel{display:flex;flex-direction:column;gap:clamp(7px,1.3vh,16px);padding:clamp(10px,1.8vh,24px) clamp(12px,1.1vw,22px);background:#15161b;border-left:1px solid #272930;overflow:auto;min-height:0}
+#pult .pp-led{display:flex;align-items:center;gap:9px;font-weight:700;font-size:clamp(13px,1.7vh,18px);padding:10px 12px;border-radius:12px;background:#1d1f25;border:1px solid #2b2d35}
+#pult .pp-dot{flex:none;width:12px;height:12px;border-radius:50%;background:#5b5e69}
+#pult .pp-led.ok .pp-dot{background:#3ddc84;box-shadow:0 0 10px #3ddc84}
+#pult .pp-led.warn .pp-dot{background:#ffb020;box-shadow:0 0 10px #ffb020}
+#pult .pp-size{font-size:clamp(11px,1.4vh,14px);color:#9a9daa;margin-top:-4px;padding-left:4px}
+#pult .pp-now{padding:12px 14px;border-radius:12px;background:#1d1f25;border:1px solid #2b2d35}
+#pult .pp-cap{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#8b8e9b;font-weight:700}
+#pult #pp-main{font-size:clamp(20px,3.4vh,38px);font-weight:800;line-height:1.1;margin-top:4px;color:#fff}
+#pult #pp-sub{font-size:clamp(14px,2vh,22px);font-weight:700;color:#c9ccd6;margin-top:2px}
+#pult .pp-bar{height:6px;border-radius:3px;background:#2b2d35;margin-top:10px;overflow:hidden}
+#pult .pp-bar i{display:block;height:100%;width:0;background:#c9ccd6;border-radius:3px;transition:width .25s}
+#pult #pp-next{font-size:clamp(12px,1.6vh,16px);color:#9a9daa;margin-top:8px}
+#pult .pp-b{display:flex;align-items:center;justify-content:center;width:100%;border:0;border-radius:16px;font-weight:800;cursor:pointer;color:#fff;font-family:inherit;letter-spacing:.01em;transition:background .12s,transform .06s;outline:none}
+#pult .pp-b:active{transform:scale(.97)}
+#pult .pp-fwd{flex:1 1 auto;min-height:clamp(80px,15vh,200px);max-height:34vh;font-size:clamp(24px,4.2vh,46px);background:#eef0f4;color:#101114}
+#pult .pp-fwd:hover{background:#fff}
+#pult .pp-back{flex:none;height:clamp(64px,11vh,130px);font-size:clamp(19px,3vh,32px);background:#2d3039}
+#pult .pp-back:hover{background:#383c47}
+#pult .pp-ledb{flex:none;height:clamp(56px,8.5vh,96px);font-size:clamp(16px,2.3vh,25px);background:#1c3a2b;border:1px solid #2f6e4c}
+#pult .pp-ledb:hover{background:#235037}
+#pult .pp-ledb.on{background:#45191e;border-color:#8c3540}
+#pult .pp-ledb.on:hover{background:#5a2027}
+#pult .pp-tip{display:none;font-size:clamp(12px,1.6vh,15px);line-height:1.4;color:#ffe3a8;background:#2a2316;border:1px solid #5a4620;border-radius:12px;padding:10px 12px}
+#pult .pp-tip.on{display:block}
+#pult .pp-foot{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px}
+#pult .pp-s{flex:1 1 0;white-space:nowrap;border:1px solid #2f323b;background:#1d1f25;color:#c9ccd6;border-radius:10px;padding:9px 10px;font:600 clamp(12px,1.5vh,14px) system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;cursor:pointer}
+#pult .pp-s:hover{background:#262931;color:#fff}
+#pult .pp-keys{width:100%;font-size:clamp(11px,1.35vh,13px);color:#7e818d;line-height:1.4}
+</style>
+<script>
+(function(){
+'use strict';
+/* ===== НАСТРОЙКА ПОД КОНКУРС (всё остальное в блоке не трогать) ===== */
+var CFG = {
+  id: 'konkurs',                          /* уникальное имя конкурса (латиницей) */
+  next: 'ArrowRight', prev: 'ArrowLeft',  /* какие клавиши игра понимает как «вперёд» и «назад» */
+  hubKeys: ['e','у','f','а'],             /* клавиши, которые остаются на ноутбуке: редактор, полный экран */
+  editorOpenSel: '#ed.on',                /* селектор, который есть, только когда редактор открыт ('' = редактора нет) */
+  editorOpenFn: 'edOpen', editorCloseFn: 'edClose', /* имена функций редактора в игре ('' = нет) */
+  keep: ['#ed', '#toast'],                /* что из игры должно оставаться на ноутбуке поверх пульта */
+  hideOnScreen: ['#edBtn', '#ed', '#toast'], /* что убрать с LED и предпросмотра (кнопки, служебное) */
+  aspect: [4/3, 21/9],                    /* в каких пропорциях игра растягивается; шире или уже = поля по краям */
+  size: [1920, 1080],                     /* размер LED, пока он не подключён */
+  state: null                             /* необязательно: {get, set, label}. Даёт номер шага на пульте и страховку синхронизации */
+};
+/* ===== конец настройки ===== */
+if (window.PULT_CFG) for (var k in window.PULT_CFG) CFG[k] = window.PULT_CFG[k];
+window.PULT_CFG = CFG;
+
+var Q = new URLSearchParams(location.search), MODE = Q.get('pult');
+if (MODE === 'off') return;
+var ROLE = MODE === 'view' ? (Q.get('role') === 'led' ? 'led' : 'preview') : (window.top === window ? 'hub' : null);
+if (!ROLE) return;
+
+var KC = {ArrowRight:39, ArrowLeft:37, ArrowUp:38, ArrowDown:40, ' ':32, Enter:13, Escape:27, PageDown:34, PageUp:33};
+var ALIAS = {PageDown: CFG.next, PageUp: CFG.prev};   /* кликер презентаций */
+function isTyping(t){ return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)); }
+function sysKey(e){ return e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key); }
+function onReady(f){ if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', f); else f(); }
+function J(o){ try { return JSON.stringify(o); } catch (e) { return ''; } }
+
+/* =================================================================== ЭКРАН ИГРЫ */
+if (ROLE !== 'hub') {
+  /* одинаковые «случайные» числа в предпросмотре и на LED */
+  var seed = (+Q.get('seed') >>> 0) || 1;
+  Math.random = function(){ seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  /* своя память вместо localStorage: экран всегда стартует с нуля, шаг ему присылает пульт */
+  function Mem(){ var m = {}; return { getItem:function(k){ return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; },
+    setItem:function(k, v){ m[k] = String(v); }, removeItem:function(k){ delete m[k]; }, clear:function(){ m = {}; },
+    key:function(i){ var a = Object.keys(m); return i < a.length ? a[i] : null; }, get length(){ return Object.keys(m).length; } }; }
+  try { Object.defineProperty(window, 'localStorage', {configurable:true, value:Mem()}); } catch (e) {}
+  try { Object.defineProperty(window, 'sessionStorage', {configurable:true, value:Mem()}); } catch (e) {}
+  /* звук: на LED всегда без звука (звук идёт из ноутбука), в предпросмотре глушим только на время догонялки */
+  var muted = ROLE === 'led', gains = [], mutedMedia = [];
+  var AC0 = window.AudioContext || window.webkitAudioContext;
+  if (AC0) { var o = AC0.prototype, dd = null; while (o && !dd) { dd = Object.getOwnPropertyDescriptor(o, 'destination'); o = Object.getPrototypeOf(o); }
+    if (dd && dd.get) Object.defineProperty(AC0.prototype, 'destination', {configurable:true, get:function(){
+      if (!this.__pg) { var real = dd.get.call(this), g = this.createGain(); g.gain.value = muted ? 0 : 1; g.connect(real); this.__pg = g; gains.push(g); }
+      return this.__pg; }}); }
+  var play0 = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function(){ if (muted && !this.muted) { this.muted = true; mutedMedia.push(this); } return play0.apply(this, arguments); };
+  function setMuted(m){ if (ROLE === 'led') m = true; muted = m;
+    gains.forEach(function(g){ g.gain.value = m ? 0 : 1; });
+    if (!m) { mutedMedia.forEach(function(el){ el.muted = false; }); mutedMedia = []; }
+    else document.querySelectorAll('audio,video').forEach(function(el){ if (!el.muted) { el.muted = true; mutedMedia.push(el); } }); }
+
+  function hub(){ try { return ROLE === 'led' ? window.parent.opener : window.parent; } catch (e) { return null; } }
+  function send(m){ m.role = ROLE; var h = hub(); try { h && h.postMessage(m, '*'); } catch (e) {} }
+  function pathOf(el){ var p = []; while (el && el !== document.body && el.parentElement) { p.unshift([].indexOf.call(el.parentElement.children, el)); el = el.parentElement; } return p; }
+  function byPath(p){ var el = document.body; for (var i = 0; el && i < p.length; i++) el = el.children[p[i]]; return el; }
+  var lastSeq = 0, repT = 0;
+  function apply(ev){
+    if (ev.seq) { if (ev.seq <= lastSeq) return; lastSeq = ev.seq; }
+    if (ev.t === 'key') {
+      var tg = document.activeElement && document.activeElement !== document.documentElement ? document.activeElement : (document.body || document);
+      ['keydown', 'keyup'].forEach(function(tp){
+        var ke = new KeyboardEvent(tp, {key:ev.key, code:ev.code || '', shiftKey:!!ev.sh, bubbles:true, cancelable:true});
+        var kc = ev.kc || KC[ev.key] || 0;
+        try { Object.defineProperty(ke, 'keyCode', {get:function(){ return kc; }}); Object.defineProperty(ke, 'which', {get:function(){ return kc; }}); } catch (e) {}
+        tg.dispatchEvent(ke); });
+    } else if (ev.t === 'click') { var el = byPath(ev.path || []); if (el && el.click) el.click(); }
+  }
+  function report(){ clearTimeout(repT); repT = setTimeout(function(){
+    var st = null, lb = null;
+    try { if (CFG.state && CFG.state.get) { st = CFG.state.get(); if (CFG.state.label) lb = CFG.state.label(st); } } catch (e) {}
+    send({pult:'state', seq:lastSeq, state:st, label:lb, w:innerWidth, h:innerHeight}); }, 120); }
+  addEventListener('message', function(e){
+    var d = e.data; if (!d || typeof d.pult !== 'string' || e.source !== hub()) return;
+    if (d.pult === 'ev') { apply(d.ev); report(); }
+    else if (d.pult === 'replay') {
+      var quiet = !muted && (d.snap != null || (d.events && d.events.length)); if (quiet) setMuted(true);
+      if (d.snap != null && CFG.state && CFG.state.set) { try { CFG.state.set(d.snap); } catch (x) {} lastSeq = d.snapSeq || 0; }
+      (d.events || []).forEach(apply);
+      if (quiet) setTimeout(function(){ setMuted(false); }, 1600);
+      report();
+    }
+    else if (d.pult === 'set') { if (CFG.state && CFG.state.set) { try { CFG.state.set(d.state); } catch (x) {} } if (d.seq > lastSeq) lastSeq = d.seq; report(); }
+    else if (d.pult === 'ping') report();
+  });
+  /* живые нажатия внутри экрана не выполняем сами, а отдаём пульту: он раздаст их обоим экранам */
+  addEventListener('keydown', function(e){ if (!e.isTrusted || sysKey(e) || isTyping(e.target)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); send({pult:'key', key:e.key, code:e.code, kc:e.keyCode, sh:e.shiftKey}); }, true);
+  ['keyup', 'keypress'].forEach(function(t){ addEventListener(t, function(e){ if (e.isTrusted && !sysKey(e) && !isTyping(e.target)) e.stopImmediatePropagation(); }, true); });
+  addEventListener('click', function(e){ if (!e.isTrusted || isTyping(e.target)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); send({pult:'click', path:pathOf(e.target)}); }, true);
+  addEventListener('resize', report);
+  onReady(function(){
+    var root = document.documentElement; root.classList.add('pult-screen', 'pult-' + ROLE);
+    var css = (CFG.hideOnScreen || []).join(',') + '{display:none!important}' + (ROLE === 'led' ? 'html,body,*{cursor:none!important}' : '');
+    var s = document.createElement('style'); s.textContent = css; document.head.appendChild(s);
+  });
+  function ready(){ setTimeout(function(){ send({pult:'ready', w:innerWidth, h:innerHeight}); }, 300); }
+  if (document.readyState === 'complete') ready(); else addEventListener('load', ready);
+  return;
+}
+
+/* =================================================================== ПУЛЬТ (ноутбук диджея) */
+var SK = 'pult:' + CFG.id + ':' + location.pathname;
+function fresh(){ return {seed:((Math.random() * 2147483647) >>> 0) || 7, seq:0, snap:null, snapSeq:0, log:[], screen:CFG.size.slice()}; }
+var S = (function(){ try { var s = JSON.parse(localStorage.getItem(SK)); if (s && s.seed && Array.isArray(s.log)) return s; } catch (e) {} return fresh(); })();
+function store(){ try { localStorage.setItem(SK, JSON.stringify(S)); } catch (e) {} }
+var base = location.href.split('#')[0].split('?')[0];
+function url(role){ return base + '?pult=view&role=' + role + '&seed=' + S.seed + '&r=' + Date.now(); }
+function post(w, m){ try { w && w.postMessage(m, '*'); } catch (e) {} }
+function fit(W, H){ var a = W / H, w = W, h = H; if (a > CFG.aspect[1]) w = Math.round(H * CFG.aspect[1]); else if (a < CFG.aspect[0]) h = Math.round(W / CFG.aspect[0]); return [w, h]; }
+
+var $ = function(id){ return document.getElementById(id); };
+var view, stage, scr, pvReady = false, pvSt = null, syncT = 0, tipT = 0;
+var led = {win:null, ready:false, fs:false, st:null, real:false};
+function pvWin(){ return view && view.contentWindow; }
+function ledWin(){ try { return led.win && !led.win.closed ? led.win.frames[0] : null; } catch (e) { return null; } }
+function edIsOpen(){ return !!(CFG.editorOpenSel && document.querySelector(CFG.editorOpenSel)); }
+function replayMsg(){ return {pult:'replay', snap:S.snap, snapSeq:S.snapSeq, events:S.log.slice()}; }
+
+function emit(ev){ ev.seq = ++S.seq; S.log.push(ev); if (S.log.length > 5000) S.log.shift(); store();
+  if (pvReady) post(pvWin(), {pult:'ev', ev:ev}); if (led.ready) post(ledWin(), {pult:'ev', ev:ev}); }
+function hubKey(d, local){
+  var k = (d.key || '').toLowerCase();
+  if (CFG.hubKeys.indexOf(k) >= 0) {   /* редактор, полный экран: выполняет сам ноутбук */
+    if (!local) { var ke = new KeyboardEvent('keydown', {key:d.key, code:d.code || '', bubbles:true, cancelable:true}); ke.__pult = 1; document.body.dispatchEvent(ke); }
+    return;
+  }
+  var key = ALIAS[d.key] || d.key, al = key !== d.key;
+  emit({t:'key', key:key, code:al ? key : (d.code || ''), kc:al ? (KC[key] || 0) : (d.kc || KC[key] || 0), sh:!!d.sh});
+}
+function goNext(){ hubKey({key:CFG.next, code:CFG.next, kc:KC[CFG.next]}); }
+function goPrev(){ hubKey({key:CFG.prev, code:CFG.prev, kc:KC[CFG.prev]}); }
+
+addEventListener('keydown', function(e){
+  if (e.__pult || !e.isTrusted || edIsOpen() || isTyping(e.target) || sysKey(e)) return;
+  if (CFG.hubKeys.indexOf((e.key || '').toLowerCase()) >= 0) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  hubKey({key:e.key, code:e.code, kc:e.keyCode, sh:e.shiftKey}, true);
+}, true);
+['keyup', 'keypress'].forEach(function(t){ addEventListener(t, function(e){
+  if (e.isTrusted && !edIsOpen() && !isTyping(e.target) && !sysKey(e) && CFG.hubKeys.indexOf((e.key || '').toLowerCase()) < 0) e.stopImmediatePropagation(); }, true); });
+
+addEventListener('message', function(e){
+  var d = e.data; if (!d || typeof d.pult !== 'string') return;
+  var fromPv = e.source === pvWin(), fromLed = !!ledWin() && e.source === ledWin(), fromShell = !!led.win && e.source === led.win;
+  if (!fromPv && !fromLed && !fromShell) return;
+  switch (d.pult) {
+    case 'ready':
+      if (fromPv) { pvReady = true; post(pvWin(), replayMsg()); }
+      if (fromLed) { led.ready = true; post(ledWin(), replayMsg()); }
+      ui(); break;
+    case 'state':
+      if (fromPv) { pvSt = d;
+        if (CFG.state && CFG.state.set && d.state != null && d.seq >= S.snapSeq) {
+          S.snap = d.state; S.snapSeq = d.seq; S.log = S.log.filter(function(x){ return x.seq > d.seq; }); store(); }
+        showLabel(d.label); }
+      if (fromLed) led.st = d;
+      checkSync(); ui(); break;
+    case 'key': hubKey(d); break;
+    case 'click': if (!fromShell) emit({t:'click', path:d.path}); break;
+    case 'size': if (fromShell) { led.fs = !!d.fs; led.real = true; S.screen = [d.W, d.H]; store(); layout(); ui(); } break;
+    case 'bye': if (fromShell) setTimeout(function(){ if (!led.win || led.win.closed) ledGone(); else { led.ready = false; led.st = null; ui(); } }, 300); break;
+  }
+});
+function checkSync(){
+  clearTimeout(syncT);
+  if (!led.ready || !pvSt || !led.st || !CFG.state || !CFG.state.set) return;
+  syncT = setTimeout(function(){
+    if (pvSt && led.ready && pvSt.seq === S.seq && led.st && J(pvSt.state) !== J(led.st.state)) post(ledWin(), {pult:'set', state:pvSt.state, seq:pvSt.seq});
+  }, 600);
+}
+function ledGone(){ led.win = led.win && !led.win.closed ? led.win : null; led.ready = false; led.st = null; led.fs = false; ui(); }
+setInterval(function(){
+  if (led.win && led.win.closed) { led.win = null; ledGone(); }
+  var p = $('pult'); if (p) p.style.display = edIsOpen() ? 'none' : '';
+}, 300);
+
+function reloadPlayers(){
+  pvReady = false; pvSt = null; if (view) view.src = url('preview');
+  if (led.win && !led.win.closed) { led.ready = false; led.st = null;
+    try { led.win.document.getElementById('g').src = url('led'); } catch (e) { writeShell(led.win); } }
+  ui();
+}
+
+/* LED-окно: чёрная «рамка», внутри игра вписана по центру в допустимых пропорциях */
+function shellMain(o){
+  var g = document.getElementById('g');
+  function send(m){ try { window.opener && window.opener.postMessage(m, '*'); } catch (e) {} }
+  function fit(){ var W = innerWidth, H = innerHeight, a = W / H, w = W, h = H;
+    if (a > o.amax) w = Math.round(H * o.amax); else if (a < o.amin) h = Math.round(W / o.amin);
+    g.style.width = w + 'px'; g.style.height = h + 'px';
+    send({pult:'size', W:W, H:H, w:w, h:h, fs:!!document.fullscreenElement}); }
+  function full(){ if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){}); }
+  addEventListener('resize', fit); document.addEventListener('fullscreenchange', fit);
+  document.getElementById('c').addEventListener('click', full);
+  addEventListener('keydown', function(e){
+    if (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key) || e.key === 'Escape') return;
+    e.preventDefault(); send({pult:'key', key:e.key, code:e.code, kc:e.keyCode, sh:e.shiftKey}); });
+  addEventListener('beforeunload', function(){ send({pult:'bye'}); });
+  g.src = o.src; fit(); full();
+}
+function esc(t){ return String(t).replace(/[&<>"]/g, function(c){ return {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c]; }); }
+function writeShell(w){
+  var o = {src:url('led'), amin:CFG.aspect[0], amax:CFG.aspect[1]};
+  var h = '<!doctype html><html><head><meta charset="utf-8"><title>LED: ' + esc(document.title) + '</title><style>' +
+    'html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}' +
+    '#g{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;background:#000;display:block}' +
+    '#c{position:fixed;inset:0;z-index:2;cursor:none}</style></head><body><iframe id="g" allow="autoplay; fullscreen"></iframe><div id="c"></div>' +
+    '<scr' + 'ipt>(' + shellMain.toString() + ')(' + JSON.stringify(o).replace(/</g, '\\u003c') + ');</scr' + 'ipt></body></html>';
+  w.document.open(); w.document.write(h); w.document.close();
+}
+function tip(t, ms){ var e = $('pp-tip'); if (!e) return; e.textContent = t || ''; e.classList.toggle('on', !!t); clearTimeout(tipT); if (t && ms) tipT = setTimeout(function(){ tip(''); }, ms); }
+async function ledToggle(){
+  if (led.win && !led.win.closed) { try { led.win.close(); } catch (e) {} led.win = null; ledGone(); tip(''); return; }
+  var other = null, asked = false;
+  if ('getScreenDetails' in window) {
+    asked = true;
+    try { var sd = await window.getScreenDetails();
+      var list = sd.screens.filter(function(s){ return s !== sd.currentScreen; });
+      other = list.filter(function(s){ return !s.isPrimary; })[0] || list[0] || null;
+    } catch (e) { asked = false; }
+  }
+  var feat = other ? 'popup,left=' + other.availLeft + ',top=' + other.availTop + ',width=' + other.availWidth + ',height=' + other.availHeight
+                   : 'popup,width=960,height=540,left=' + ((window.screenX || 0) + 80) + ',top=' + ((window.screenY || 0) + 80);
+  var w = null; try { w = window.open('', 'pult-led', feat); } catch (e) {}
+  if (!w) { tip('Браузер не дал открыть окно. Нажмите «На LED-экран» ещё раз. Если не помогло: разрешите всплывающие окна (значок справа в адресной строке).'); return; }
+  led.win = w; led.ready = false; led.st = null; led.fs = false; led.real = false;
+  try { writeShell(w); } catch (e) { try { w.close(); } catch (x) {} led.win = null; tip('Не получилось открыть LED-окно. Нажмите кнопку ещё раз.'); ui(); return; }
+  if (other) { try { w.moveTo(other.availLeft, other.availTop); w.resizeTo(other.availWidth, other.availHeight); } catch (e) {}
+    tip('Окно открыто на LED-экране. Наведите туда мышь и кликните один раз: игра развернётся на весь экран.'); }
+  else tip((asked ? 'Второй экран не найден. ' : '') + 'Перетащите окно «LED» на LED-экран и кликните по нему один раз (или нажмите F11).');
+  ui();
+}
+
+function showLabel(l){
+  var box = $('pp-now'); if (!box) return;
+  if (!l) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  $('pp-main').textContent = l.main || ''; $('pp-sub').textContent = l.sub || '';
+  $('pp-next').textContent = l.next ? 'Дальше: ' + l.next : '';
+  $('pp-bar').style.width = Math.max(0, Math.min(1, l.p || 0)) * 100 + '%';
+}
+function ui(){
+  var b = $('pp-led'); if (!b) return;
+  var open = !!(led.win && !led.win.closed), txt, cls = '';
+  if (!open) txt = 'LED не подключён';
+  else if (!led.ready) { txt = 'LED подключается…'; cls = 'warn'; }
+  else if (!led.fs) { txt = 'LED подключён (в окне)'; cls = 'warn'; }
+  else { txt = 'LED подключён'; cls = 'ok'; }
+  if (open && led.ready && pvSt && led.st && CFG.state && J(pvSt.state) !== J(led.st.state)) { txt = 'LED догоняет…'; cls = 'warn'; }
+  b.className = 'pp-led ' + cls; $('pp-ledtxt').textContent = txt;
+  if (open && led.ready && led.fs) tip('');
+  var lb = $('pp-led-btn'); lb.textContent = open ? '✕ Убрать с LED' : '📺 На LED-экран'; lb.classList.toggle('on', open);
+  var g = fit(S.screen[0], S.screen[1]);
+  $('pp-size').textContent = (led.real && open ? 'Экран LED: ' : 'Размер LED (пока не подключён): ') + S.screen[0] + '×' + S.screen[1] +
+    (g[0] !== S.screen[0] || g[1] !== S.screen[1] ? ', игра ' + g[0] + '×' + g[1] + ' по центру' : '');
+}
+function layout(){
+  if (!stage) return;
+  var W = S.screen[0], H = S.screen[1], g = fit(W, H), r = stage.getBoundingClientRect(), pad = 18;
+  var s = Math.max(0.05, Math.min((r.width - 2 * pad) / W, (r.height - 2 * pad) / H));
+  scr.style.width = W + 'px'; scr.style.height = H + 'px'; scr.style.transform = 'translate(-50%,-50%) scale(' + s + ')';
+  if (view.style.width !== g[0] + 'px' || view.style.height !== g[1] + 'px') { view.style.width = g[0] + 'px'; view.style.height = g[1] + 'px'; }
+}
+
+onReady(function(){
+  var keep = (CFG.keep || []).map(function(s){ return ':not(' + s + ')'; }).join('');
+  var st = document.createElement('style');
+  st.textContent = 'html.pult-op body>*:not(#pult):not(script):not(style)' + keep + '{display:none!important}';
+  document.head.appendChild(st);
+  document.documentElement.classList.add('pult-op');
+  var hasEd = !!(CFG.editorOpenFn && typeof window[CFG.editorOpenFn] === 'function');
+  var root = document.createElement('div'); root.id = 'pult';
+  root.innerHTML =
+    '<div id="pult-stage"><div id="pult-scr"><iframe id="pult-view" allow="autoplay; fullscreen" title="Так сейчас на LED"></iframe></div></div>' +
+    '<aside id="pult-panel">' +
+      '<div id="pp-led" class="pp-led"><span class="pp-dot"></span><span id="pp-ledtxt">LED не подключён</span></div>' +
+      '<div id="pp-size" class="pp-size"></div>' +
+      '<div id="pp-now" class="pp-now" style="display:none"><div class="pp-cap">Сейчас на экране</div><div id="pp-main"></div><div id="pp-sub"></div>' +
+        '<div class="pp-bar"><i id="pp-bar"></i></div><div id="pp-next"></div></div>' +
+      '<button type="button" tabindex="-1" id="pp-fwd" class="pp-b pp-fwd">Вперёд ▶</button>' +
+      '<button type="button" tabindex="-1" id="pp-back" class="pp-b pp-back">◀ Назад</button>' +
+      '<button type="button" tabindex="-1" id="pp-led-btn" class="pp-b pp-ledb">📺 На LED-экран</button>' +
+      '<div id="pp-tip" class="pp-tip"></div>' +
+      '<div class="pp-foot">' +
+        (hasEd ? '<button type="button" tabindex="-1" id="pp-edit" class="pp-s">✏️ Редактор (E)</button>' : '') +
+        '<button type="button" tabindex="-1" id="pp-reset" class="pp-s">⟲ С начала</button>' +
+        '<div class="pp-keys">→ или пробел: вперёд. ←: назад. F: весь экран ноутбука. Кликер тоже работает.</div>' +
+      '</div>' +
+    '</aside>';
+  document.body.appendChild(root);
+  stage = $('pult-stage'); scr = $('pult-scr'); view = $('pult-view');
+  root.addEventListener('mousedown', function(e){ if (e.target.closest('button')) e.preventDefault(); });
+  $('pp-fwd').onclick = goNext; $('pp-back').onclick = goPrev; $('pp-led-btn').onclick = ledToggle;
+  if (hasEd) $('pp-edit').onclick = function(){ window[CFG.editorOpenFn](); };
+  $('pp-reset').onclick = function(){ if (!confirm('Начать конкурс с самого начала?')) return; var scrn = S.screen; S = fresh(); S.screen = scrn; store(); reloadPlayers(); };
+  if (CFG.editorCloseFn && typeof window[CFG.editorCloseFn] === 'function') {
+    var orig = window[CFG.editorCloseFn];
+    window[CFG.editorCloseFn] = function(){ var r = orig.apply(this, arguments); setTimeout(reloadPlayers, 700); return r; };
+  }
+  addEventListener('resize', layout);
+  layout(); ui();
+  view.src = url('preview');
+});
+})();
+</script>
+<!-- pult:end -->
+</head><body>
 <div id="snow"></div>
 
 <section class="screen" id="title">
@@ -244,11 +618,6 @@ document.addEventListener('keydown',e=>{
  if(k==='f'||k==='а'){fs();return;}
  if(k===' '||k==='enter'||k==='arrowright'){e.preventDefault();next();}
  else if(k==='arrowleft'){e.preventDefault();prev();}
-});
-/* касание экрана: правая часть = вперёд, левая = назад (телефон, планшет) */
-document.addEventListener('click',e=>{
- if(edOn||e.target.closest('button,input,textarea,select,label,a,#ed'))return;
- if(e.clientX<innerWidth*0.3)prev();else next();
 });
 addEventListener('resize',()=>{if(cf.on){const cv=$('confetti');cv.width=innerWidth;cv.height=innerHeight;}});
 
