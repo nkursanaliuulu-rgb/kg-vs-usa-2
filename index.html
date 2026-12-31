@@ -333,6 +333,7 @@ addEventListener('message', function(e){
     case 'key': hubKey(d); break;
     case 'click': if (!fromShell) emit({t:'click', path:d.path}); break;
     case 'size': if (fromShell) { led.fs = !!d.fs; led.real = true; S.screen = [d.W, d.H]; store(); layout(); ui(); } break;
+    case 'back': if (fromShell) { try { window.focus(); } catch (e) {} tip('Вы на пульте. LED продолжает показывать конкурс.', 4000); } break;
     case 'bye': if (fromShell) setTimeout(function(){ if (!led.win || led.win.closed) ledGone(); else { led.ready = false; led.st = null; ui(); } }, 300); break;
   }
 });
@@ -367,8 +368,17 @@ function shellMain(o){
   function full(){ if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){}); }
   addEventListener('resize', fit); document.addEventListener('fullscreenchange', fit);
   document.getElementById('c').addEventListener('click', full);
+  var b = document.getElementById('b'), hT = 0;
+  function showB(){ b.style.opacity = '1'; b.style.pointerEvents = 'auto'; document.body.style.cursor = 'default'; document.getElementById('c').style.cursor = 'default'; clearTimeout(hT);
+    hT = setTimeout(function(){ b.style.opacity = '0'; b.style.pointerEvents = 'none'; document.body.style.cursor = 'none'; document.getElementById('c').style.cursor = 'none'; }, 2500); }
+  addEventListener('mousemove', showB);
+  function back(){ try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+    send({pult:'back'}); try { window.opener && window.opener.focus(); } catch (e) {}
+    setTimeout(function(){ try { if (!document.fullscreenElement && screen.width === window.outerWidth) window.resizeTo(560, 330); } catch (e) {} }, 400); }
+  b.addEventListener('click', function(e){ e.stopPropagation(); back(); });
   addEventListener('keydown', function(e){
     if (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key) || e.key === 'Escape') return;
+    if (e.key === 'p' || e.key === 'P' || e.key === 'з' || e.key === 'З') { e.preventDefault(); back(); return; }
     e.preventDefault(); send({pult:'key', key:e.key, code:e.code, kc:e.keyCode, sh:e.shiftKey}); });
   addEventListener('beforeunload', function(){ send({pult:'bye'}); });
   g.src = o.src; fit(); full();
@@ -379,7 +389,9 @@ function writeShell(w){
   var h = '<!doctype html><html><head><meta charset="utf-8"><title>LED: ' + esc(document.title) + '</title><style>' +
     'html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}' +
     '#g{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;background:#000;display:block}' +
-    '#c{position:fixed;inset:0;z-index:2;cursor:none}</style></head><body><iframe id="g" allow="autoplay; fullscreen"></iframe><div id="c"></div>' +
+    '#c{position:fixed;inset:0;z-index:2;cursor:none}' +
+    '#b{position:fixed;left:16px;top:16px;z-index:3;opacity:0;pointer-events:none;transition:opacity .2s;border:0;border-radius:12px;padding:12px 18px;background:rgba(20,22,28,.92);color:#fff;font:700 18px system-ui,-apple-system,Segoe UI,Arial,sans-serif;cursor:pointer;box-shadow:0 4px 20px rgba(0,0,0,.5)}' +
+    '</style></head><body><iframe id="g" allow="autoplay; fullscreen"></iframe><div id="c"></div><button id="b" type="button">↩ Вернуться к пульту (P)</button>' +
     '<scr' + 'ipt>(' + shellMain.toString() + ')(' + JSON.stringify(o).replace(/</g, '\\u003c') + ');</scr' + 'ipt></body></html>';
   w.document.open(); w.document.write(h); w.document.close();
 }
@@ -459,7 +471,7 @@ onReady(function(){
       '<div class="pp-foot">' +
         (hasEd ? '<button type="button" tabindex="-1" id="pp-edit" class="pp-s">✏️ Редактор (E)</button>' : '') +
         '<button type="button" tabindex="-1" id="pp-reset" class="pp-s">⟲ С начала</button>' +
-        '<div class="pp-keys">→ или пробел: вперёд. ←: назад. F: весь экран ноутбука. Кликер тоже работает.</div>' +
+        '<div class="pp-keys">→ или пробел: вперёд. ←: назад. F: весь экран ноутбука. На LED-окне: пошевелите мышью → «↩ Вернуться к пульту» (или клавиша P). Кликер тоже работает.</div>' +
       '</div>' +
     '</aside>';
   document.body.appendChild(root);
